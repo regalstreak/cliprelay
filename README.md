@@ -85,6 +85,21 @@ Transfers stream in 256 KiB AES-256-GCM chunks (session key from the BLE handsha
 
 If **Image sync** is enabled, sharing a single image from Android still goes to the Mac clipboard as before; everything else is saved as a file.
 
+### Command line and AI agents
+
+The Mac app includes a `cliprelay` command so scripts and AI coding agents can send things to your phone. Install it from the menu bar (**Install Command-Line Tool…**); Homebrew installs it automatically.
+
+```sh
+cliprelay send report.pdf screenshots/     # files or folders, blocks until delivered
+cliprelay text "https://example.com"        # put text on the phone clipboard
+cliprelay status                            # is the phone connected?
+cliprelay send --json build.apk             # machine-readable progress and result
+```
+
+Exit codes: `0` delivered, `1` transfer failed, `2` phone not connected / not paired / app unavailable, `3` file not found. It talks to the running menu bar app over a socket only your user account can reach (`~/Library/Application Support/ClipRelay/cli.sock`).
+
+To make your agents (Claude Code, Codex, pi, opencode, Gemini CLI) always use it, run `scripts/install-agent-integration.sh`. It links the CLI onto your PATH, installs the `cliprelay` skill (`agent-skills/cliprelay`), and adds a short rule to each agent's global instructions file. Agents that run commands in a sandbox (e.g. Codex) need network access or an escalated command to reach the local socket; the CLI reports `sandbox_denied` in that case.
+
 ### Auto-copy on Android *(experimental)*
 
 By default, Android clipboard sharing requires manually using Share → ClipRelay. With auto-copy enabled, ClipRelay detects when you copy text on Android and automatically syncs it to your Mac — just like the Mac-to-Android direction. Enable it in the Android app settings. This feature requires granting the Accessibility Service permission.

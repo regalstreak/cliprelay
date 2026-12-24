@@ -350,6 +350,19 @@ final class StatusBarController: NSObject, NSWindowDelegate {
         }
         menu.addItem(launchItem)
 
+        let cliItem = NSMenuItem(
+            title: "Install Command-Line Tool\u{2026}",
+            action: #selector(handleInstallCLI),
+            keyEquivalent: ""
+        )
+        cliItem.target = self
+        cliItem.toolTip = "Adds `cliprelay` to your PATH so scripts and AI agents can send files to your phone."
+        if let installed = CLIInstaller.installedLocation() {
+            cliItem.title = "Command-Line Tool Installed (\(installed))"
+            cliItem.state = .on
+        }
+        menu.addItem(cliItem)
+
         let deviceConnected = isDeviceConnected?() ?? false
         let imageSyncItem = NSMenuItem(
             title: "Image Sync (experimental)",
@@ -527,6 +540,30 @@ final class StatusBarController: NSObject, NSWindowDelegate {
     @objc
     private func handleToggleLaunchAtLogin() {
         onToggleLaunchAtLogin?()
+        renderMenu()
+    }
+
+    @objc
+    private func handleInstallCLI() {
+        let alert = NSAlert()
+        do {
+            let link = try CLIInstaller.install()
+            alert.messageText = "cliprelay is installed"
+            alert.informativeText = """
+            Linked at \(link.path).
+
+            Try it in Terminal:
+              cliprelay send ~/Desktop/report.pdf
+              cliprelay status
+            AI agents can use the same command; run `cliprelay --help` for details.
+            """
+        } catch {
+            alert.alertStyle = .warning
+            alert.messageText = "Could not install cliprelay"
+            alert.informativeText = "\(error.localizedDescription)\n\nYou can link it manually:\nln -s \(CLIInstaller.bundledToolPath) /usr/local/bin/cliprelay"
+        }
+        NSApp.activate(ignoringOtherApps: true)
+        alert.runModal()
         renderMenu()
     }
 

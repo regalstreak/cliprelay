@@ -199,6 +199,9 @@ echo "==> Signing with Developer ID + hardened runtime"
 # app's entitlements and drop its required sandbox entitlement.
 SIGN_FLAGS=(--force --sign "$SIGNING_IDENTITY" --options runtime --timestamp)
 codesign "${SIGN_FLAGS[@]}" --deep "$APP_DIR/Contents/Frameworks/Sparkle.framework"
+if [[ -f "$APP_DIR/Contents/Helpers/cliprelay" ]]; then
+  codesign "${SIGN_FLAGS[@]}" --identifier org.cliprelay.cli "$APP_DIR/Contents/Helpers/cliprelay"
+fi
 SHARE_APPEX="$APP_DIR/Contents/PlugIns/ClipRelayShare.appex"
 if [[ -d "$SHARE_APPEX" ]]; then
   codesign "${SIGN_FLAGS[@]}" \

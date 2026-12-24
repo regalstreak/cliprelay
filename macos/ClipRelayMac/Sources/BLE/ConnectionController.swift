@@ -130,6 +130,27 @@ extension ConnectionControllerDelegate {
     func fileTransferNotice(title: String, message: String) {}
 }
 
+// MARK: - File send results (for the CLI)
+
+struct QueuedFileTransfer {
+    let id: String
+    let name: String
+    let size: Int64
+    let peer: String?
+}
+
+enum FileSendOutcome {
+    case queued([QueuedFileTransfer])
+    /// code: "unreadable", "not_connected", "peer_outdated"
+    case failed(code: String, message: String)
+}
+
+struct PhoneStatus {
+    let name: String
+    let connected: Bool
+    let supportsFiles: Bool
+}
+
 // MARK: - ConnectionController
 
 class ConnectionController: NSObject {
@@ -734,22 +755,47 @@ extension ConnectionController {
     // MARK: Files
 
     /// Send files (or folders, which are zipped) to every connected phone. Safe from any thread.
-    func sendFiles(_ urls: [URL]) {
-        guard !urls.isEmpty else { return }
+    /// With a `completion` (called on main), problems are reported to it instead of as
+    /// user notifications.
+    func sendFiles(_ urls: [URL], completion: ((FileSendOutcome) -> Void)? = nil) {
+        guard !urls.isEmpty else {
+            if let completion {
+                DispatchQueue.main.async { completion(.failed(code: "unreadable", message: "No files given")) }
+            }
+            return
+        }
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             let prepared = OutboundFilePreparer.prepare(urls)
-            self?.queue.async { self?.enqueueFiles(prepared) }
+            self?.queue.async { self?.enqueueFiles(prepared, completion: completion) }
         }
     }
 
-    private func enqueueFiles(_ files: [PreparedFile]) {
-        func notice(_ title: String, _ message: String) {
+    /// Paired phones and their live state. Safe from any thread except the controller queue.
+    func phoneStatuses() -> [PhoneStatus] {
+        let paired = pairingManager.loadDevices()
+        return queue.sync {
+            paired.map { device in
+                let conn = devices[device.sharedSecret]
+                let session = conn?.state.isReady == true ? conn?.state.session : nil
+                return PhoneStatus(name: session?.remoteName ?? device.displayName,
+                                   connected: session != nil,
+                                   supportsFiles: session?.remoteSupportsFiles ?? false)
+            }
+        }
+    }
+
+    private func enqueueFiles(_ files: [PreparedFile], completion: ((FileSendOutcome) -> Void)? = nil) {
+        func fail(_ code: String, _ title: String, _ message: String) {
             DispatchQueue.main.async { [weak self] in
-                self?.delegate?.fileTransferNotice(title: title, message: message)
+                if let completion {
+                    completion(.failed(code: code, message: message))
+                } else {
+                    self?.delegate?.fileTransferNotice(title: title, message: message)
+                }
             }
         }
         guard !files.isEmpty else {
-            notice("Nothing to send", "The selected items could not be read.")
+            fail("unreadable", "Nothing to send", "The selected items could not be read.")
             return
         }
         let ready = devices.values.compactMap { device -> Session? in
@@ -759,15 +805,18 @@ extension ConnectionController {
         let targets = ready.filter { $0.remoteSupportsFiles }
         if targets.isEmpty {
             if ready.isEmpty {
-                notice("No phone connected", "Open ClipRelay on your Android phone and keep it nearby, then try again.")
+                fail("not_connected", "No phone connected",
+                     "Open ClipRelay on your Android phone and keep it nearby, then try again.")
             } else {
-                notice("Update ClipRelay on your phone", "The Android app on your phone is too old to receive files.")
+                fail("peer_outdated", "Update ClipRelay on your phone",
+                     "The Android app on your phone is too old to receive files.")
             }
             files.filter(\.isTemporary).forEach {
                 try? FileManager.default.removeItem(at: $0.url.deletingLastPathComponent())
             }
             return
         }
+        var queuedTransfers: [QueuedFileTransfer] = []
         for file in files {
             for session in targets {
                 let transferId = UUID().uuidString.replacingOccurrences(of: "-", with: "").prefix(16).lowercased()
@@ -777,6 +826,7 @@ extension ConnectionController {
                     open: { try FileHandle(forReadingFrom: url) }
                 ))
                 let peer = session.remoteName
+                queuedTransfers.append(QueuedFileTransfer(id: transferId, name: file.name, size: file.size, peer: peer))
                 if queued {
                     if file.isTemporary {
                         outboundTempFiles[transferId] = url
@@ -798,6 +848,9 @@ extension ConnectionController {
             }
         }
         log("Queued \(files.count) file(s) to \(targets.count) device(s)")
+        if let completion {
+            DispatchQueue.main.async { completion(.queued(queuedTransfers)) }
+        }
     }
 
     fileprivate func handleFileProgress(transferId: String, name: String, bytes: Int64, total: Int64, outbound: Bool, peer: String?) {

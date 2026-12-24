@@ -101,6 +101,10 @@ build_mac() {
 
   cp "$binary_path" "$app_dir/Contents/MacOS/ClipRelay"
 
+  # Command-line tool for people and AI agents (symlinked onto PATH via the menu or Homebrew)
+  mkdir -p "$app_dir/Contents/Helpers"
+  cp "$(dirname "$binary_path")/cliprelay-cli" "$app_dir/Contents/Helpers/cliprelay"
+
   # Copy Sparkle.framework into Frameworks/
   local sparkle_fw
   sparkle_fw=$(dirname "$binary_path")/Sparkle.framework
@@ -221,6 +225,7 @@ PLIST
     echo "Developer ID not found, signing ad-hoc with hardened runtime..."
   fi
   codesign "${sign_flags[@]}" --deep --sign "$sign_id" "$app_dir/Contents/Frameworks/Sparkle.framework"
+  codesign "${sign_flags[@]}" --sign "$sign_id" --identifier org.cliprelay.cli "$app_dir/Contents/Helpers/cliprelay"
   if [[ -d "$app_dir/Contents/PlugIns/ClipRelayShare.appex" ]]; then
     codesign "${sign_flags[@]}" --sign "$sign_id" \
         --entitlements "$share_entitlements" \

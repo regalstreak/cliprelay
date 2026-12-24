@@ -16,6 +16,7 @@ cask "cliprelay" do
   depends_on macos: :ventura
 
   app "ClipRelay.app"
+  binary "#{appdir}/ClipRelay.app/Contents/Helpers/cliprelay"
 
   zap trash: [
     "~/Library/Application Support/ClipRelay",

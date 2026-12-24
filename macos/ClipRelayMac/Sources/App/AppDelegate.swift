@@ -32,6 +32,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private var telemetryManager: TelemetryManager?
     private var clipboardMonitor: ClipboardMonitor?
+    private var cliServer: CLICommandServer?
     private var awaitingNewPairingConnection = false
     private var launchedAsLoginItem = false
     private var bluetoothOffDebounceTimer: Timer?
@@ -128,6 +129,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         // Start monitoring
         clipboardMonitor?.start()
+
+        // `cliprelay` command-line tool (people and AI agents)
+        cliServer = CLICommandServer(hooks: .init(
+            statuses: { [weak self] in self?.connectionController?.phoneStatuses() ?? [] },
+            sendFiles: { [weak self] urls, completion in
+                guard let cc = self?.connectionController else {
+                    completion(.failed(code: "not_connected", message: "ClipRelay is not ready"))
+                    return
+                }
+                cc.sendFiles(urls, completion: completion)
+            },
+            sendText: { [weak self] text in self?.connectionController?.sendClipboard(text) }
+        ))
+        cliServer?.start()
 
         // Finder right-click → Services → "Send to Android with ClipRelay"
         NSApp.servicesProvider = self
@@ -239,6 +254,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSWorkspace.shared.notificationCenter.removeObserver(self)
         telemetryManager?.stop()
         clipboardMonitor?.stop()
+        cliServer?.stop()
         connectionController?.disconnect()
     }
 
@@ -504,10 +520,12 @@ extension AppDelegate: ConnectionControllerDelegate {
         let verb = outbound ? "Sending" : "Receiving"
         let size = ByteCountFormatter.string(fromByteCount: total, countStyle: .file)
         statusBarController.setFileTransferStatus(id: transferId, text: "\(verb) \(name) — \(pct)% of \(size)")
+        cliServer?.fileProgress(transferId: transferId, bytes: bytes, total: total)
     }
 
     func fileTransferFinished(transferId: String, name: String, outbound: Bool, location: URL?, error: String?, peer: String?) {
         statusBarController.setFileTransferStatus(id: transferId, text: nil)
+        cliServer?.fileFinished(transferId: transferId, name: name, outbound: outbound, error: error, peer: peer)
         if let error {
             notificationManager.postFileFailed(name: name, outbound: outbound, reason: error)
             return
