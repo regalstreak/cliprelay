@@ -31,7 +31,7 @@ mkdir -p "$(dirname "$canonical")"
 rm -rf "$canonical"
 cp -R "$SKILL_SRC" "$canonical"
 echo "Skill: $canonical"
-for dir in "$HOME/.claude/skills" "$HOME/.codex/skills" "$HOME/.config/opencode/skills"; do
+for dir in "$HOME/.claude/skills" "$HOME/.codex/skills" "$HOME/.config/opencode/skills" "$HOME/.pi/agent/skills"; do
   [[ -d "$(dirname "$dir")" ]] || continue
   mkdir -p "$dir"
   ln -sfn "$canonical" "$dir/cliprelay"
